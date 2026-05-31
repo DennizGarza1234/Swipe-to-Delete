@@ -1,98 +1,183 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  StyleSheet,
+  Dimensions,
+} from "react-native";
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withTiming,
+  runOnJS,
+} from "react-native-reanimated";
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+import {
+  Gesture,
+  GestureDetector,
+} from "react-native-gesture-handler";
+
+const SCREEN_WIDTH = Dimensions.get("window").width;
+const DELETE_THRESHOLD = SCREEN_WIDTH * 0.4;
+
+const initialData = [
+  { id: "1", title: "Email from Professor" },
+  { id: "2", title: "Project Meeting Reminder" },
+  { id: "3", title: "Flight Confirmation" },
+  { id: "4", title: "Weekly Newsletter" },
+  { id: "5", title: "System Notification" },
+];
+
+function SwipeableItem({ item, onDelete }) {
+  const translateX = useSharedValue(0);
+  const height = useSharedValue(80);
+  const opacity = useSharedValue(1);
+
+  const removeItem = () => {
+    onDelete(item.id);
+  };
+
+  const panGesture = Gesture.Pan()
+    .onUpdate((event) => {
+      if (event.translationX < 0) {
+        translateX.value = event.translationX;
+      }
+    })
+    .onEnd(() => {
+      if (Math.abs(translateX.value) < DELETE_THRESHOLD) {
+        translateX.value = withSpring(0);
+      } else {
+        translateX.value = withTiming(
+          -SCREEN_WIDTH,
+          { duration: 250 },
+          () => {
+            height.value = withTiming(
+              0,
+              { duration: 250 },
+              (finished) => {
+                if (finished) {
+                  runOnJS(removeItem)();
+                }
+              }
+            );
+
+            opacity.value = withTiming(0, {
+              duration: 250,
+            });
+          }
+        );
+      }
+    });
+
+  const cardStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        {
+          translateX: translateX.value,
+        },
+      ],
+    };
+  });
+
+  const containerStyle = useAnimatedStyle(() => {
+    return {
+      height: height.value,
+      opacity: opacity.value,
+      marginBottom: height.value === 0 ? 0 : 10,
+    };
+  });
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    <Animated.View style={[styles.itemWrapper, containerStyle]}>
+      <View style={styles.deleteBackground}>
+        <Text style={styles.trashIcon}>🗑️</Text>
+      </View>
+
+      <GestureDetector gesture={panGesture}>
+        <Animated.View style={[styles.card, cardStyle]}>
+          <Text style={styles.cardText}>{item.title}</Text>
+        </Animated.View>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 
-export default function HomeScreen() {
+export default function App() {
+  const [items, setItems] = useState(initialData);
+
+  const deleteItem = (id) => {
+    setItems((currentItems) =>
+      currentItems.filter((item) => item.id !== id)
+    );
+  };
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <View style={styles.container}>
+      <Text style={styles.header}>Swipe to Delete</Text>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+      <FlatList
+        data={items}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <SwipeableItem
+            item={item}
+            onDelete={deleteItem}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+        )}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+    paddingTop: 60,
+    backgroundColor: "#f2f2f2",
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+
+  header: {
+    fontSize: 24,
+    fontWeight: "bold",
+    marginHorizontal: 20,
+    marginBottom: 20,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+
+  itemWrapper: {
+    overflow: "hidden",
+    marginHorizontal: 20,
   },
-  title: {
-    textAlign: 'center',
+
+  deleteBackground: {
+    position: "absolute",
+    right: 0,
+    left: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: "#ff3b30",
+    justifyContent: "center",
+    alignItems: "flex-end",
+    paddingRight: 25,
+    borderRadius: 12,
   },
-  code: {
-    textTransform: 'uppercase',
+
+  trashIcon: {
+    fontSize: 28,
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+
+  card: {
+    height: 80,
+    backgroundColor: "white",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    elevation: 3,
+  },
+
+  cardText: {
+    fontSize: 18,
   },
 });
